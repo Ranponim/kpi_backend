@@ -6,8 +6,9 @@
 """
 
 import logging
+import uuid
 from fastapi import APIRouter, Body, HTTPException, status, Query
-from typing import Optional
+from typing import Optional, Dict, Any
 from datetime import datetime
 from pymongo.errors import PyMongoError
 from bson import BSON
@@ -27,6 +28,7 @@ from ..exceptions import (
     InvalidAnalysisDataException,
     DatabaseConnectionException,
 )
+from ..utils.mcp_integration import execute_mcp_analysis
 
 # 로깅 설정
 logger = logging.getLogger("app.analysis_v2")
@@ -42,6 +44,110 @@ router = APIRouter(
         500: {"description": "Internal Server Error"}
     }
 )
+
+
+@router.post(
+    "/analyze",
+    response_model=AnalysisResultSimplifiedResponse,
+    response_model_by_alias=False,
+    status_code=status.HTTP_201_CREATED,
+    summary="LLM 분석 실행 및 결과 저장",
+    description="요청된 조건으로 MCP 분석을 실행하고 결과를 저장 및 반환합니다."
+)
+async def analyze_and_save_result(
+    request_data: Dict[str, Any] = Body(
+        ...,
+        example={
+            "n_minus_1": "2025-01-19_00:00~2025-01-19_23:59",
+            "n": "2025-01-20_00:00~2025-01-20_23:59",
+            "ne_id": "nvgnb#10000",
+            "cell_id": "2010",
+            "db_config": {
+                "host": "localhost",
+                "port": 5432,
+                "dbname": "postgres",
+                "user": "postgres",
+                "password": "password",
+                "table": "summary"
+            },
+            "user_id": "default"
+        }
+    )
+):
+    """
+    LLM 분석을 실행하고 결과를 저장합니다.
+    
+    **처리 과정:**
+    1. 사용자 Preference에서 DB 설정 로드 (요청 데이터 우선)
+    2. MCP 분석 서비스 실행 (동기/Blocking)
+    3. 결과를 MongoDB에 저장
+    4. 저장된 결과 반환
+    """
+    try:
+        # 1. DB 설정 구성
+        user_id = request_data.get("user_id", "default")
+        db = get_database()
+        pref = await db.user_preferences.find_one({"user_id": user_id})
+        pref_db = (pref or {}).get("database_settings", {})
+        
+        request_db_config = request_data.get("db_config") or {}
+        effective_db_config = {
+            "host": request_db_config.get("host", pref_db.get("host")),
+            "port": request_db_config.get("port", pref_db.get("port", 5432)),
+            "user": request_db_config.get("user", pref_db.get("user", "postgres")),
+            "password": request_db_config.get("password", pref_db.get("password")),
+            "dbname": request_db_config.get("dbname", pref_db.get("dbname", "postgres")),
+            "table": request_data.get("table") or request_db_config.get("table") or pref_db.get("table", "summary"),
+        }
+        
+        # 2. MCP 분석 실행
+        logger.info(f"LLM 분석 실행 요청: user_id={user_id}")
+        analysis_id = str(uuid.uuid4())
+        
+        v2_payload = await execute_mcp_analysis(
+            db_config=effective_db_config,
+            request_data=request_data,
+            analysis_id=analysis_id
+        )
+        
+        # 3. MongoDB 저장
+        collection = db.analysis_results_v2
+        
+        # 중복 검사 (최근 1분)
+        one_minute_ago = datetime.utcnow().timestamp() - 60
+        existing = await collection.find_one({
+            "ne_id": v2_payload["ne_id"],
+            "cell_id": v2_payload["cell_id"],
+            "swname": v2_payload["swname"],
+            "created_at": {"$gte": datetime.fromtimestamp(one_minute_ago)}
+        })
+        
+        if existing:
+            logger.warning("최근 중복 분석 결과 발견, 새로 생성된 결과를 저장합니다.")
+            
+        insert_result = await collection.insert_one(v2_payload)
+        
+        # 4. 저장된 문서 조회 및 반환
+        created_doc = await collection.find_one({"_id": insert_result.inserted_id})
+        
+        if not created_doc:
+            raise DatabaseConnectionException("Failed to retrieve created analysis result")
+            
+        analysis_model = AnalysisResultSimplifiedModel.from_mongo(created_doc)
+        
+        logger.info(f"분석 및 저장 완료: id={insert_result.inserted_id}")
+        
+        return AnalysisResultSimplifiedResponse(
+            message="Analysis completed and saved successfully",
+            data=analysis_model
+        )
+        
+    except Exception as e:
+        logger.exception(f"분석 실행 중 오류 발생: {e}")
+        raise HTTPException(
+            status_code=500,
+            detail=f"Analysis failed: {str(e)}"
+        )
 
 
 @router.post(
@@ -536,7 +642,3 @@ async def get_analysis_stats_v2():
 
 # 라우터 export
 __all__ = ["router"]
-
-
-
-

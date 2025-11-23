@@ -337,3 +337,15 @@ async def save_analysis_error_v2(
     except Exception as e:
         logger.exception(f"오류 상태 저장 실패: {analysis_id}, {e}")
 
+
+
+
+
+
+
+
+
+
+
+
+

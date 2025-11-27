@@ -103,6 +103,10 @@ async def execute_mcp_analysis(
             "analysis_id": analysis_id,
         }
         
+        # [옵션] 컬럼 매핑 오버라이드 (요청에 있는 경우에만 전달)
+        if "columns" in request_data:
+            mcp_request["columns"] = request_data["columns"]
+        
         # filters 추가
         if request_data.get("ne_id") or request_data.get("cell_id"):
             mcp_request["filters"] = {}

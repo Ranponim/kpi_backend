@@ -144,6 +144,10 @@ async def analyze_and_save_result(
         
     except Exception as e:
         logger.exception(f"분석 실행 중 오류 발생: {e}")
+        # 상세 traceback 로깅
+        import traceback
+        logger.error(f"분석 실행 실패 상세 traceback:\n{traceback.format_exc()}")
+        
         raise HTTPException(
             status_code=500,
             detail=f"Analysis failed: {str(e)}"

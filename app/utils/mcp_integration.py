@@ -30,9 +30,23 @@ try:
     from analysis_llm.utils import TimeRangeParser, DataProcessor
     
     MCP_AVAILABLE = True
+    logger.info("MCP 모듈 import 성공 (mcp_integration)")
 except ImportError as e:
     MCP_AVAILABLE = False
-    logger.error(f"MCP 모듈 import 실패: {e}")
+    logger.error(f"MCP 모듈 ImportError: {e}")
+    import traceback
+    logger.error(f"MCP 모듈 import 상세 오류:\n{traceback.format_exc()}")
+    AnalysisService = None
+    AnalysisServiceError = None
+    PostgreSQLRepository = None
+    TimeRangeParser = None
+    DataProcessor = None
+except Exception as e:
+    # ImportError 외의 다른 예외도 처리 (예: pydantic ValidationError, ValueError 등)
+    MCP_AVAILABLE = False
+    logger.error(f"MCP 모듈 로드 중 예외 발생: {type(e).__name__}: {e}")
+    import traceback
+    logger.error(f"MCP 모듈 로드 상세 오류:\n{traceback.format_exc()}")
     AnalysisService = None
     AnalysisServiceError = None
     PostgreSQLRepository = None
@@ -169,5 +183,6 @@ def convert_mcp_result_to_v2_format(
     }
     
     return v2_payload
+
 
 

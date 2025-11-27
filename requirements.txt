@@ -23,6 +23,10 @@ requests
 httpx
 aiohttp
 
+# MCP 모듈 의존성
+Jinja2>=3.1.0
+PyYAML>=6.0.0
+
 # 성능 모니터링
 psutil
 prometheus-client

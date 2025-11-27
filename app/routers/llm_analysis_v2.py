@@ -34,7 +34,17 @@ try:
     logger.info("MCP 모듈 import 성공")
 except ImportError as e:
     MCP_AVAILABLE = False
-    logger.error(f"MCP 모듈 import 실패: {e}")
+    logger.error(f"MCP 모듈 ImportError: {e}")
+    import traceback
+    logger.error(f"MCP 모듈 import 상세 오류:\n{traceback.format_exc()}")
+    AnalysisService = None
+    AnalysisServiceError = None
+except Exception as e:
+    # ImportError 외의 다른 예외도 처리 (예: pydantic ValidationError, ValueError 등)
+    MCP_AVAILABLE = False
+    logger.error(f"MCP 모듈 로드 중 예외 발생: {type(e).__name__}: {e}")
+    import traceback
+    logger.error(f"MCP 모듈 로드 상세 오류:\n{traceback.format_exc()}")
     AnalysisService = None
     AnalysisServiceError = None
 
@@ -336,6 +346,7 @@ async def save_analysis_error_v2(
         
     except Exception as e:
         logger.exception(f"오류 상태 저장 실패: {analysis_id}, {e}")
+
 
 
 
